@@ -13,11 +13,15 @@ data class Puzzle(val size: Int, val seed: Long, val clues: List<Int>, val solut
     val id: String get() = "$size:$seed"
 }
 
+enum class ViolationKind { TRIPLE, BALANCE, DUPLICATE }
+
+data class RuleViolation(val kind: ViolationKind, val row: Boolean, val lines: List<Int>, val indices: Set<Int>)
+
 object BinaryRules {
     fun lineValid(line: List<Int>, complete: Boolean = false): Boolean {
         if (line.size % 2 != 0 || line.any { it !in -1..1 }) return false
         if (line.count { it == 0 } > line.size / 2 || line.count { it == 1 } > line.size / 2) return false
-        if ((0 until line.size - 2).any { line[it] >= 0 && line[it] == line[it+1] && line[it] == line[it+2] }) return false
+        if ((0 until line.size - 2).any { startsTriple(line, it) }) return false
         return !complete || -1 !in line
     }
 
@@ -35,6 +39,40 @@ object BinaryRules {
     fun patterns(n: Int): List<List<Int>> = (0 until (1 shl n)).map { mask ->
         (0 until n).map { (mask shr it) and 1 }
     }.filter { lineValid(it, true) }
+
+    /** Reports the cells that prove each violation, using only values visible on the board. */
+    fun violations(board: List<Int>, n: Int, kind: ViolationKind? = null): List<RuleViolation> {
+        if (n !in listOf(6, 8) || board.size != n * n || board.any { it !in -1..1 }) return emptyList()
+        return buildList {
+            for (row in listOf(true, false)) {
+                fun indices(line: Int): List<Int> = (0 until n).map { if (row) line * n + it else it * n + line }
+                val lines = (0 until n).map { line -> indices(line).map(board::get) }
+                for ((line, values) in lines.withIndex()) {
+                    val cells = indices(line)
+                    if (kind == null || kind == ViolationKind.TRIPLE) {
+                        for (start in 0 until n - 2) if (startsTriple(values, start)) {
+                            add(RuleViolation(ViolationKind.TRIPLE, row, listOf(line), cells.subList(start, start + 3).toSet()))
+                        }
+                    }
+                    if (kind == null || kind == ViolationKind.BALANCE) {
+                        for (digit in 0..1) {
+                            val matching = cells.filter { board[it] == digit }
+                            if (matching.size > n / 2) add(RuleViolation(ViolationKind.BALANCE, row, listOf(line), matching.toSet()))
+                        }
+                    }
+                }
+                if (kind == null || kind == ViolationKind.DUPLICATE) {
+                    val completed = lines.indices.filter { -1 !in lines[it] }.groupBy { lines[it] }
+                    for (duplicates in completed.values) if (duplicates.size > 1) {
+                        add(RuleViolation(ViolationKind.DUPLICATE, row, duplicates, duplicates.flatMap(::indices).toSet()))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startsTriple(line: List<Int>, start: Int): Boolean =
+        line[start] >= 0 && line[start] == line[start + 1] && line[start] == line[start + 2]
 }
 
 data class LogicalStep(val index: Int, val value: Int, val row: Boolean, val line: Int)

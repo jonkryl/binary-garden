@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.*
 import com.jonkryl.binarygarden.ads.BannerController
 import com.jonkryl.binarygarden.core.*
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.Executors
@@ -31,6 +32,9 @@ class MainActivity : Activity() {
     private lateinit var check: Button
     private lateinit var normal: Button
     private lateinit var daily: Button
+    private lateinit var pencil: Button
+    private var pencilMode = false
+    private var tutorial: GardenTutorial? = null
     private var game: GameState? = null
     private var loading = false
     private var highlighted = emptySet<Int>()
@@ -45,8 +49,7 @@ class MainActivity : Activity() {
     private val cream = Color.rgb(245,248,243)
     private val gold = Color.rgb(248,216,125)
     private fun dp(value:Int) = (value*resources.displayMetrics.density).toInt()
-    private fun key(daily:Boolean) = if(daily) "game_daily" else "game_normal"
-    private fun day():String = SimpleDateFormat("yyyy-MM-dd",Locale.US).apply {timeZone=TimeZone.getTimeZone("UTC")}.format(Date())
+    private fun day() = DailyArchive.today()
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +76,11 @@ class MainActivity : Activity() {
         undo=button(R.string.undo,R.id.undo) {game?.let {if(it.undo()){highlighted=emptySet();save();render()}}}
         hint=button(R.string.hint,R.id.hint){showHint()};check=button(R.string.check,R.id.check){checkBoard()}
         for(b in listOf(undo,hint,check))actions.addView(b,LinearLayout.LayoutParams(0,-2,1f));page.addView(actions)
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pencil = button(R.string.pencil, R.id.pencil) { pencilMode = !pencilMode; render() }
+        tools.addView(pencil, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(button(R.string.daily_archive, R.id.daily_archive) { showArchive() }, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(tools)
         val links=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL}
         links.addView(button(R.string.rules,R.id.rules){rules()},LinearLayout.LayoutParams(0,-2,1f))
         links.addView(button(R.string.more,R.id.more){more()},LinearLayout.LayoutParams(0,-2,1f));page.addView(links)
@@ -80,7 +88,37 @@ class MainActivity : Activity() {
         val adHost=FrameLayout(this).apply {id=R.id.ad_host;minimumHeight=dp(50);setPadding(dp(8),dp(8),dp(8),0)}
         root.addView(adHost,LinearLayout.LayoutParams(-1,-2));setContentView(root)
         ad=BannerController(this);ad.attach(adHost)
-        switchMode(prefs.getBoolean("daily_selected",false))
+        val newPlayer = !prefs.contains("game_normal") && !prefs.contains("game_daily") &&
+            !prefs.all.keys.any { it.startsWith("game_daily:") }
+        if (newPlayer && !prefs.contains("tutorial_completed")) markTutorial(false)
+        pencilMode = savedInstanceState?.getBoolean("pencil_mode") ?: false
+        val selectedDay = savedInstanceState?.getString("selected_day")
+        if (selectedDay != null) {
+            openDay(selectedDay, selectMode = false)
+        } else {
+            switchMode(prefs.getBoolean("daily_selected",false))
+        }
+        if (savedInstanceState?.containsKey("tutorial_step") == true || !prefs.getBoolean("tutorial_completed", !newPlayer)) {
+            showTutorial(savedInstanceState?.getInt("tutorial_step") ?: 0)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        game?.takeIf { it.daily }?.let { outState.putString("selected_day", it.day) }
+        outState.putBoolean("pencil_mode", pencilMode)
+        tutorial?.let { outState.putInt("tutorial_step", it.step) }
+    }
+
+    private fun markTutorial(completed: Boolean) {
+        prefs.edit().putBoolean("tutorial_completed", completed).apply()
+    }
+
+    private fun showTutorial(step: Int = 0) {
+        tutorial = GardenTutorial(this, step) {
+            markTutorial(true)
+            tutorial = null
+        }.also { it.show() }
     }
 
     private fun label(text:String,size:Float,bold:Boolean=false)=TextView(this).apply {
@@ -91,18 +129,52 @@ class MainActivity : Activity() {
         setPadding(dp(6),dp(4),dp(6),dp(4));setTextColor(green);setOnClickListener{if(!loading)action()}
     }
     private fun switchMode(isDaily:Boolean) {
-        if(loading)return
-        save(isDaily)
-        val stored=prefs.getString(key(isDaily),null)?.let{GameState.decode(it)}
-        if(stored!=null && (!isDaily || stored.day==day())) {game=stored;highlighted=emptySet();render();return}
-        generate(if(isDaily)8 else 6,if(isDaily)day().replace("-","").toLong() else System.currentTimeMillis(),isDaily)
+        if (isDaily) {
+            openDay(day(), selectMode = true)
+            return
+        }
+        openGame(
+            read = { prefs.getString("game_normal", null)?.let(GameState::decode) },
+            selectedDaily = false,
+        ) { GameState(PuzzleGenerator.generate(6, System.currentTimeMillis())) }
+    }
+
+    private fun openDay(date: String, selectMode: Boolean) {
+        openGame(
+            read = { DailyArchive.load(
+                date,
+                prefs.getString(DailyArchive.gameKey(date), null),
+                prefs.getString("game_daily", null),
+            ) },
+            selectedDaily = if (selectMode) true else null,
+        ) { DailyArchive.newGame(date) }
+    }
+
+    private fun showArchive() {
+        val dates = DailyArchive.recentDays()
+        val source = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val display = DateFormat.getDateInstance(DateFormat.LONG, resources.configuration.locales[0])
+        val utc = TimeZone.getTimeZone("UTC")
+        source.timeZone = utc
+        display.timeZone = utc
+        val entries = dates.map { date ->
+            val label = display.format(checkNotNull(source.parse(date)))
+            if (prefs.getBoolean(DailyArchive.completionKey(date), false)) {
+                getString(R.string.archive_solved, label)
+            } else label
+        }
+        AlertDialog.Builder(this).setTitle(R.string.daily_archive)
+            .setItems(entries.toTypedArray()) { _, index -> openDay(dates[index], selectMode = false) }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
     private fun chooseNew() {
         AlertDialog.Builder(this).setTitle(R.string.choose_size)
             .setItems(arrayOf(getString(R.string.size_6),getString(R.string.size_8))) {dialog,which ->
                 afterMenu(dialog) {
-                    fun start(){generate(if(which==0)6 else 8,System.currentTimeMillis(),false)}
-                    val existing=prefs.getString(key(false),null)?.let{GameState.decode(it)}
+                    fun start() = openGame(read = { null }, selectedDaily = false) {
+                        GameState(PuzzleGenerator.generate(if (which == 0) 6 else 8, System.currentTimeMillis()))
+                    }
+                    val existing=prefs.getString("game_normal",null)?.let(GameState::decode)
                     if(existing!=null && !existing.won)AlertDialog.Builder(this).setTitle(R.string.new_game).setMessage(R.string.replace_game)
                         .setPositiveButton(R.string.start){_,_->start()}.setNegativeButton(android.R.string.cancel,null).show() else start()
                 }
@@ -113,28 +185,40 @@ class MainActivity : Activity() {
         dialog.dismiss()
         page.post { if(!isFinishing && !isDestroyed)action() }
     }
-    private fun generate(size:Int,seed:Long,isDaily:Boolean) {
-        if(loading)return
-        save();loading=true;showStatus(R.string.loading);enable(false)
-        val date=if(isDaily)day()else ""
+    private fun openGame(read: () -> GameState?, selectedDaily: Boolean?, create: () -> GameState) {
+        if (loading || !save()) return
+        val stored = read()
+        if (stored != null) {
+            showGame(stored, selectedDaily)
+            return
+        }
+        loading=true;showStatus(R.string.loading);enable(false)
         background.execute {
-            val result=runCatching {GameState(PuzzleGenerator.generate(size,seed),isDaily,date)}
+            val result=runCatching(create)
             runOnUiThread {
                 if(isFinishing||isDestroyed)return@runOnUiThread
                 loading=false;enable(true)
-                result.onSuccess {game=it;highlighted=emptySet();save(isDaily);render()}
-                    .onFailure {showStatus(R.string.generation_error)}
+                result.onSuccess { showGame(it, selectedDaily) }
+                    .onFailure { render(); showStatus(R.string.generation_error) }
             }
         }
     }
-    private fun enable(enabled:Boolean){for(b in listOf(normal,daily,undo,hint,check)+buttons)b.isEnabled=enabled}
+
+    private fun showGame(state: GameState, selectedDaily: Boolean?) {
+        game = state
+        highlighted = emptySet()
+        save(selectedDaily)
+        render()
+    }
+
+    private fun enable(enabled:Boolean){for(b in listOf(normal,daily,undo,hint,check,pencil)+buttons)b.isEnabled=enabled}
     private fun save(selectedDaily:Boolean?=null):Boolean {
         if(selectedDaily!=null)pendingModeSelection=selectedDaily
         val g=game
         if(g==null && pendingModeSelection==null)return true
         val editor=prefs.edit()
         if(g!=null) {
-            editor.putString(key(g.daily),g.encode())
+            editor.putString(if (g.daily) DailyArchive.gameKey(g.day) else "game_normal", g.encode())
             // Retry completion with its snapshot; an existing marker prevents counting the same puzzle twice.
             if(g.won && !prefs.getBoolean("completed:${g.puzzle.id}",false))editor.putBoolean("completed:${g.puzzle.id}",true)
                 .putInt("solved",prefs.getInt("solved",0)+1).putInt("unassisted",prefs.getInt("unassisted",0)+if(g.hints==0)1 else 0)
@@ -154,62 +238,140 @@ class MainActivity : Activity() {
         val g=game?:return
         mode.text=if(g.daily)getString(R.string.daily_mode,g.day) else getString(R.string.free_mode,g.puzzle.size,g.puzzle.size)
         daily.setText(if(g.daily)R.string.free_play else R.string.daily)
+        pencil.setText(if (pencilMode) R.string.pencil_on else R.string.pencil)
+        pencil.isSelected = pencilMode
         progress.text=getString(R.string.progress,g.cells.count{it>=0},g.cells.size,g.moves)
         grid.removeAllViews();buttons.clear();grid.columnCount=g.puzzle.size
         val available=resources.displayMetrics.widthPixels-dp(32)
         val width=maxOf(dp(44),available/g.puzzle.size)
         for(i in g.cells.indices) {
             val fixed=g.puzzle.clues[i]>=0;val value=g.cells[i]
+            val notes = g.notesAt(i)
             val b=Button(this).apply {
-                id=cellIds[i];text=if(value<0)"·" else value.toString();textSize=21f;isAllCaps=false
+                id=cellIds[i]
+                text = when {
+                    value >= 0 -> value.toString()
+                    notes.isEmpty() -> "·"
+                    else -> notes.joinToString(" ")
+                }
+                textSize = if (notes.isEmpty()) 21f else 13f
+                isAllCaps=false
                 typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);minimumWidth=0;minWidth=0;minimumHeight=0;minHeight=0
-                setPadding(0,0,0,0);setTextColor(if(fixed)Color.WHITE else navy)
+                isSelected = i in highlighted
+                setPadding(0,0,0,0);setTextColor(if(fixed && !isSelected)Color.WHITE else navy)
                 contentDescription=getString(R.string.cell_description,i/g.puzzle.size+1,i%g.puzzle.size+1,
-                    if(value<0)getString(R.string.empty) else value.toString(),getString(if(fixed)R.string.fixed else R.string.editable))
+                    when {
+                        value >= 0 -> value.toString()
+                        notes.isEmpty() -> getString(R.string.empty)
+                        else -> getString(R.string.cell_notes, notes.joinToString(", "))
+                    }, getString(when {
+                        fixed -> R.string.fixed
+                        pencilMode -> R.string.editable_notes
+                        else -> R.string.editable
+                    }))
                 background=GradientDrawable().apply {shape=GradientDrawable.RECTANGLE;cornerRadius=dp(10).toFloat()
                     setColor(when {i in highlighted->Color.rgb(255,204,195);fixed->green;value==0->gold;value==1->Color.rgb(191,220,204);else->Color.WHITE})
                     setStroke(dp(1),if(fixed)green else Color.rgb(221,229,219))}
-                isEnabled=!fixed && !g.won && !loading
-                setOnClickListener{if(g.cycle(i)){highlighted=emptySet();save();render();winIfComplete()}}
+                isEnabled=!fixed && !g.won && !loading && (!pencilMode || value == -1)
+                setOnClickListener {
+                    if (pencilMode) {
+                        editNotes(g, i)
+                    } else if (g.cycle(i)) {
+                        highlighted = emptySet()
+                        if (!winIfComplete()) { save(); render() }
+                    }
+                }
             }
             buttons.add(b);grid.addView(b,GridLayout.LayoutParams().apply {this.width=width-dp(4);height=width-dp(4);setMargins(dp(2),dp(2),dp(2),dp(2))})
         }
         undo.isEnabled=g.history.isNotEmpty() && !loading;hint.isEnabled=!g.won && !loading;check.isEnabled=!g.won && !loading
-        showStatus(if(g.won)R.string.won else R.string.tap_help)
+        pencil.isEnabled = !g.won && !loading
+        showStatus(when {
+            g.won -> R.string.won
+            pencilMode -> R.string.pencil_help
+            else -> R.string.tap_help
+        })
     }
-    private fun winIfComplete() {
-        val g=game?:return
-        if(!g.solved()||g.won)return
+
+    private fun editNotes(g: GameState, index: Int) {
+        val notes = g.notesAt(index)
+        AlertDialog.Builder(this).setTitle(R.string.pencil)
+            .setMultiChoiceItems(arrayOf("0", "1"), BooleanArray(2) { it in notes }) { _, value, _ ->
+                if (g.toggleNote(index, value)) { highlighted = emptySet(); save(); render() }
+            }
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun winIfComplete(): Boolean {
+        val g=game?:return false
+        if(!g.solved()||g.won)return false
         g.won=true;save()
         render()
         AlertDialog.Builder(this).setTitle(R.string.won).setMessage(getString(R.string.win_stats,g.moves,g.hints))
-            .setPositiveButton(R.string.continue_game,null).setNeutralButton(R.string.new_game){_,_->chooseNew()}.show()
+            .setPositiveButton(R.string.continue_game,null).setNeutralButton(R.string.new_game){dialog,_->afterMenu(dialog){chooseNew()}}.show()
+        return true
     }
     private fun checkBoard() {
-        val g=game?:return;highlighted=g.wrong().toSet();render()
-        if(highlighted.isEmpty()) {showStatus(R.string.no_errors);winIfComplete()}else showStatus(getString(R.string.errors,highlighted.size))
+        val g = game ?: return
+        val conflicts = BinaryRules.violations(g.cells, g.puzzle.size)
+        if (conflicts.size <= 1) {
+            showConflict(conflicts.firstOrNull())
+            return
+        }
+        val labels = conflicts.map { conflict ->
+            val type = getString(when (conflict.kind) {
+                ViolationKind.TRIPLE -> R.string.check_type_triple
+                ViolationKind.BALANCE -> R.string.check_type_balance
+                ViolationKind.DUPLICATE -> R.string.check_type_duplicate
+            })
+            getString(
+                R.string.check_item,
+                type,
+                getString(if (conflict.row) R.string.check_row else R.string.check_column),
+                conflict.lines.joinToString(", ") { (it + 1).toString() },
+            )
+        }
+        AlertDialog.Builder(this).setTitle(R.string.check_choose)
+            .setItems(labels.toTypedArray()) { _, index -> showConflict(conflicts[index]) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showConflict(conflict: RuleViolation?) {
+        highlighted = conflict?.indices.orEmpty()
+        render()
+        when (conflict?.kind) {
+            ViolationKind.TRIPLE -> showStatus(R.string.check_triple)
+            ViolationKind.BALANCE -> showStatus(R.string.check_balance)
+            ViolationKind.DUPLICATE -> showStatus(R.string.check_duplicate)
+            null -> if (!winIfComplete()) showStatus(R.string.no_errors)
+        }
     }
     private fun showHint() {
         val g=game?:return
-        if(g.wrong().isNotEmpty()){checkBoard();showStatus(R.string.fix_errors);return}
+        if (BinaryRules.violations(g.cells, g.puzzle.size).isNotEmpty()) { checkBoard(); return }
+        if (g.wrong().isNotEmpty()) { showStatus(R.string.fix_errors); return }
         val step=Logic.next(g.cells,g.puzzle.size)?:return
         val message=getString(R.string.hint_explanation,step.index/g.puzzle.size+1,step.index%g.puzzle.size+1,step.value,
             getString(if(step.row)R.string.row else R.string.column),step.line+1)
         AlertDialog.Builder(this).setTitle(R.string.hint).setMessage(message).setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(R.string.apply_hint){_,_->if(g.set(step.index,step.value)){g.hints++;save();render();winIfComplete()}}.show()
+            .setPositiveButton(R.string.apply_hint){_,_->if(g.set(step.index,step.value)){
+                g.hints++
+                if (!winIfComplete()) { save(); render() }
+            }}.show()
     }
     private fun rules()=AlertDialog.Builder(this).setTitle(R.string.rules).setMessage(R.string.rules_text).setPositiveButton(android.R.string.ok,null).show()
     private fun more() {
-        AlertDialog.Builder(this).setTitle(R.string.more).setItems(arrayOf(getString(R.string.statistics),getString(R.string.ad_privacy_title),getString(R.string.ad_policy),getString(R.string.support))) {dialog,index ->
+        AlertDialog.Builder(this).setTitle(R.string.more).setItems(arrayOf(getString(R.string.statistics),getString(R.string.ad_privacy_title),getString(R.string.ad_policy),getString(R.string.support),getString(R.string.tutorial_title))) {dialog,index ->
             afterMenu(dialog) {
                 when(index){0->AlertDialog.Builder(this).setTitle(R.string.statistics).setMessage(getString(R.string.statistics_text,prefs.getInt("solved",0),prefs.getInt("unassisted",0))).setPositiveButton(android.R.string.ok,null).show()
                     1->ad.showPrivacyChoice();2->open(Intent(Intent.ACTION_VIEW,Uri.parse(BuildConfig.PRIVACY_POLICY_URL)))
-                    3->open(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:jonkryl@gmail.com")).putExtra(Intent.EXTRA_SUBJECT,"Binary Garden ${BuildConfig.VERSION_NAME}"))}
+                    3->open(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:jonkryl@gmail.com")).putExtra(Intent.EXTRA_SUBJECT,"Binary Garden ${BuildConfig.VERSION_NAME}"))
+                    4->showTutorial()}
             }
         }.show()
     }
     private fun open(intent:Intent){try{startActivity(intent)}catch(_:ActivityNotFoundException){Toast.makeText(this,R.string.ad_no_browser,Toast.LENGTH_LONG).show()}}
     override fun onStart(){super.onStart();if(::ad.isInitialized)ad.onStart()}
     override fun onStop(){save();if(::ad.isInitialized)ad.onStop();super.onStop()}
-    override fun onDestroy(){if(::ad.isInitialized)ad.destroy();background.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){tutorial?.dismiss();if(::ad.isInitialized)ad.destroy();background.shutdownNow();super.onDestroy()}
 }

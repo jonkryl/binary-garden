@@ -5,10 +5,14 @@ import android.widget.Button
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.NoMatchingViewException
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import com.jonkryl.binarygarden.core.GameState
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,6 +20,12 @@ import org.junit.Test
 class GardenJourneyTest {
     private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
     private fun ready() {
+        try {
+            onView(withText(R.string.tutorial_title)).check(matches(isDisplayed()))
+            onView(withId(android.R.id.button2)).inRoot(isDialog()).perform(click())
+        } catch (_: NoMatchingViewException) {
+            // A saved game starts directly on its board.
+        }
         val deadline=System.currentTimeMillis()+30000
         while(System.currentTimeMillis()<deadline) {
             val text=context.getSharedPreferences("garden",Context.MODE_PRIVATE).getString("game_normal",null)

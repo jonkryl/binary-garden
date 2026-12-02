@@ -76,4 +76,9 @@
     <item name="cell_61" type="id"/>
     <item name="cell_62" type="id"/>
     <item name="cell_63" type="id"/>
+    <item type="id" name="pencil"/>
+    <item type="id" name="daily_archive"/>
+    <item type="id" name="tutorial_focus"/>
+    <item type="id" name="tutorial_value_0"/>
+    <item type="id" name="tutorial_value_1"/>
 </resources>

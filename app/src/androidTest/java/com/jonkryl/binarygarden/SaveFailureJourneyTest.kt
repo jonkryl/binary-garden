@@ -3,7 +3,6 @@ package com.jonkryl.binarygarden
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
-import android.os.SystemClock
 import android.util.Xml
 import android.widget.Button
 import android.widget.TextView
@@ -14,6 +13,7 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
+import com.jonkryl.binarygarden.core.DailyArchive
 import com.jonkryl.binarygarden.core.GameState
 import com.jonkryl.binarygarden.core.Logic
 import com.jonkryl.binarygarden.core.Puzzle
@@ -24,10 +24,6 @@ import org.junit.Test
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 /** Controlled commit failures, not physical disk-full or advertising SDK coverage. */
 class SaveFailureJourneyTest {
@@ -198,45 +194,50 @@ class SaveFailureJourneyTest {
         }
     }
 
-    @Test fun failedReplacementAndModeSwitchKeepWarningAndOldDiskUntilDailyMoveRecovers() {
+    @Test fun failedSaveBlocksReplacementAndModeSwitchUntilProgressCanBeWritten() {
         val initial = GameState(PuzzleGenerator.generate(6, 8))
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-        val daily = GameState(PuzzleGenerator.generate(8, 20261005), true, today)
+        val today = DailyArchive.today()
+        val daily = DailyArchive.newGame(today)
+        val dailyKey = DailyArchive.gameKey(today)
         seed(initial, daily)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var controlled: ControlledPreferences
             lateinit var diskBefore: ByteArray
+            lateinit var unsavedNormal: String
             scenario.onActivity { activity ->
                 diskBefore = diskFile.readBytes()
                 controlled = controlCommits(activity)
+                tapCell(activity, initial.puzzle.clues.indexOf(-1))
+                unsavedNormal = state(activity).encode()
+                assertNotEquals(initial.encode(), unsavedNormal)
                 activity.findViewById<Button>(R.id.new_game).performClick()
             }
             onView(withText(R.string.size_6)).inRoot(isDialog()).perform(click())
             onView(withText(R.string.start)).inRoot(isDialog()).perform(click())
-            val deadline = SystemClock.elapsedRealtime() + 30_000
-            var generated = false
-            while (!generated && SystemClock.elapsedRealtime() < deadline) {
-                scenario.onActivity { activity ->
-                    generated = state(activity).puzzle.seed != initial.puzzle.seed && activity.findViewById<Button>(R.id.daily).isEnabled
-                }
-                if (!generated) Thread.sleep(50)
-            }
-            assertTrue("Replacement was not generated", generated)
             scenario.onActivity { activity ->
+                assertEquals(unsavedNormal, state(activity).encode())
                 assertStatus(activity, R.string.save_error)
                 assertArrayEquals(diskBefore, diskFile.readBytes())
                 activity.findViewById<Button>(R.id.daily).performClick()
-                assertTrue(state(activity).daily)
-                assertEquals(daily.encode(), state(activity).encode())
+                assertFalse(state(activity).daily)
+                assertEquals(unsavedNormal, state(activity).encode())
                 assertStatus(activity, R.string.save_error)
                 assertArrayEquals(diskBefore, diskFile.readBytes())
                 assertEquals("false", durableValue("daily_selected"))
 
                 controlled.failCommits = false
-                tapCell(activity, daily.puzzle.clues.indexOf(-1))
-                assertEquals(state(activity).encode(), durableValue("game_daily"))
+                activity.findViewById<Button>(R.id.daily).performClick()
+                assertTrue(state(activity).daily)
+                assertEquals(daily.encode(), state(activity).encode())
+                assertEquals(unsavedNormal, durableValue("game_normal"))
+                assertEquals(daily.encode(), durableValue(dailyKey))
                 assertEquals("true", durableValue("daily_selected"))
-                assertEquals(initial.encode(), durableValue("game_normal"))
+                tapCell(activity, daily.puzzle.clues.indexOf(-1))
+                assertEquals(state(activity).encode(), durableValue(dailyKey))
+                assertEquals(daily.encode(), durableValue("game_daily"))
+                activity.findViewById<Button>(R.id.daily).performClick()
+                assertEquals(unsavedNormal, state(activity).encode())
+                assertEquals("false", durableValue("daily_selected"))
                 assertStatus(activity, R.string.tap_help)
             }
         }
