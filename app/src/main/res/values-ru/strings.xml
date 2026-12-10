@@ -27,7 +27,7 @@
     <string name="fixed">исходная клетка</string>
     <string name="editable">нажмите: 0, 1, пусто</string>
     <string name="won">Сад заполнен!</string>
-    <string name="tap_help">Нажмите пустую клетку: 0 → 1 → пусто. Тёмно-зелёные клетки заданы заранее.</string>
+    <string name="tap_help">Касание меняет значение клетки. Удержание показывает число нулей и единиц в её строке и столбце.</string>
     <string name="win_stats">Решено за %1$d ходов с %2$d подсказками. Поле и статистика сохранены.</string>
     <string name="continue_game">Продолжить</string>
     <string name="no_errors">Нарушений правил пока нет. Продолжайте!</string>
@@ -78,4 +78,5 @@
 
 Повторное завершение того же поля не учитывается. Статистика хранится на устройстве.</string>
     <string name="support">Связаться с поддержкой</string>
+    <string name="line_counts">Строка %1$d · нулей %2$d, единиц %3$d\nСтолбец %4$d · нулей %5$d, единиц %6$d</string>
 </resources>

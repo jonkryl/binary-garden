@@ -281,6 +281,16 @@ class MainActivity : Activity() {
                         if (!winIfComplete()) { save(); render() }
                     }
                 }
+                setOnLongClickListener {
+                    val size = g.puzzle.size
+                    val row = i / size
+                    val col = i % size
+                    val rowValues = (0 until size).map { g.cells[row * size + it] }
+                    val colValues = (0 until size).map { g.cells[it * size + col] }
+                    showStatus(getString(R.string.line_counts, row + 1, rowValues.count { it == 0 },
+                        rowValues.count { it == 1 }, col + 1, colValues.count { it == 0 }, colValues.count { it == 1 }))
+                    true
+                }
             }
             buttons.add(b);grid.addView(b,GridLayout.LayoutParams().apply {this.width=width-dp(4);height=width-dp(4);setMargins(dp(2),dp(2),dp(2),dp(2))})
         }

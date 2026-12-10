@@ -27,7 +27,7 @@
     <string name="fixed">given clue</string>
     <string name="editable">tap to cycle 0, 1, empty</string>
     <string name="won">Garden complete!</string>
-    <string name="tap_help">Tap an empty square: 0 → 1 → empty. Dark green squares are given clues.</string>
+    <string name="tap_help">Tap a square to cycle its value. Hold it to count the zeros and ones in its row and column.</string>
     <string name="win_stats">Solved in %1$d moves with %2$d hints. Your puzzle and statistics are saved.</string>
     <string name="continue_game">Continue</string>
     <string name="no_errors">No rule conflicts so far. Keep going!</string>
@@ -78,4 +78,5 @@ Without hints: %2$d
 
 Finishing the same puzzle again does not count twice. All statistics stay on this device.</string>
     <string name="support">Contact support</string>
+    <string name="line_counts">Row %1$d · zeros %2$d, ones %3$d\nColumn %4$d · zeros %5$d, ones %6$d</string>
 </resources>
