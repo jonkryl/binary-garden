@@ -21,6 +21,7 @@ import com.yandex.mobile.ads.common.AdRequestError
 import com.yandex.mobile.ads.common.ImpressionData
 import com.yandex.mobile.ads.common.YandexAds
 import kotlin.math.roundToInt
+import io.appmetrica.analytics.AppMetrica
 
 /** A single isolated banner. Ad errors never change a puzzle or block its controls. */
 class BannerController(private val activity: Activity) {
@@ -87,6 +88,7 @@ class BannerController(private val activity: Activity) {
             override fun onAdFailedToLoad(error: AdRequestError) {
                 activity.runOnUiThread {
                     if (!destroyed && banner === view) {
+                        reportLoadFailure(error.code)
                         retryPolicy.failed(SystemClock.uptimeMillis())?.let { delay ->
                             handler.removeCallbacks(retry)
                             if (started) handler.postDelayed(retry, delay)
@@ -101,6 +103,19 @@ class BannerController(private val activity: Activity) {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         view.loadAd(AdRequest.Builder(BuildConfig.YANDEX_BANNER_ID).build())
+    }
+
+    /** Numeric SDK diagnostics only; never send request text or user identifiers. */
+    private fun reportLoadFailure(code: Int) {
+        if (BuildConfig.APPMETRICA_API_KEY.isBlank()) return
+        runCatching {
+            AppMetrica.reportEvent("ad_event", mapOf(
+                "placement" to "footer_banner",
+                "stage" to "load_failed",
+                "sdk_code" to code,
+                "test_build" to BuildConfig.DEBUG
+            ))
+        }
     }
 
     fun showPrivacyChoice() {

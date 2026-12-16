@@ -14,8 +14,8 @@ android {
         applicationId = "com.jonkryl.binarygarden"
         minSdk = 24
         targetSdk = 36
-        versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("1.0.0").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("5").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("1.0.4").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"https://jonkryl.github.io/binary-garden/privacy/\"")
     }

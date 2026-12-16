@@ -17,7 +17,7 @@ class BannerRetryPolicy {
         if (!inFlight) return null
         inFlight = false
         val delay = when (failuresInCycle++) {
-            0 -> 15_000L
+            0 -> 30_000L
             1 -> 45_000L
             else -> {
                 failuresInCycle = 0
