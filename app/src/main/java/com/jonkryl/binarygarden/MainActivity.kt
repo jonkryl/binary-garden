@@ -218,6 +218,15 @@ class MainActivity : Activity() {
         if(g==null && pendingModeSelection==null)return true
         val editor=prefs.edit()
         if(g!=null) {
+            // Keep the 6×6 completion tally on-device and commit it with the same game snapshot.
+            if (g.puzzle.size == 6 && g.moves > 0) {
+                val key = "small_started:${g.puzzle.id}"
+                val oldWin = prefs.getBoolean("completed:${g.puzzle.id}", false)
+                if (!oldWin && !prefs.getBoolean(key, false)) {
+                    editor.putBoolean(key, true).putInt("small_started", prefs.getInt("small_started", 0) + 1)
+                }
+                if (!oldWin && g.won) editor.putInt("small_done", prefs.getInt("small_done", 0) + 1)
+            }
             editor.putString(if (g.daily) DailyArchive.gameKey(g.day) else "game_normal", g.encode())
             // Retry completion with its snapshot; an existing marker prevents counting the same puzzle twice.
             if(g.won && !prefs.getBoolean("completed:${g.puzzle.id}",false))editor.putBoolean("completed:${g.puzzle.id}",true)
@@ -244,7 +253,10 @@ class MainActivity : Activity() {
         grid.removeAllViews();buttons.clear();grid.columnCount=g.puzzle.size
         val available=resources.displayMetrics.widthPixels-dp(32)
         val width=maxOf(dp(44),available/g.puzzle.size)
+        val active = g.history.lastOrNull()?.index ?: -1
+        val size = g.puzzle.size
         for(i in g.cells.indices) {
+            val sameLine = active >= 0 && (i / size == active / size || i % size == active % size)
             val fixed=g.puzzle.clues[i]>=0;val value=g.cells[i]
             val notes = g.notesAt(i)
             val b=Button(this).apply {
@@ -270,15 +282,36 @@ class MainActivity : Activity() {
                         else -> R.string.editable
                     }))
                 background=GradientDrawable().apply {shape=GradientDrawable.RECTANGLE;cornerRadius=dp(10).toFloat()
-                    setColor(when {i in highlighted->Color.rgb(255,204,195);fixed->green;value==0->gold;value==1->Color.rgb(191,220,204);else->Color.WHITE})
-                    setStroke(dp(1),if(fixed)green else Color.rgb(221,229,219))}
+                    val base = when {
+                        i in highlighted -> Color.rgb(255,211,197)
+                        fixed -> green
+                        value == 0 -> gold
+                        value == 1 -> Color.rgb(191,220,204)
+                        sameLine -> Color.rgb(231,246,236)
+                        else -> Color.WHITE
+                    }
+                    orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                    colors = intArrayOf(base, Color.rgb(
+                        Color.red(base) * 94 / 100, Color.green(base) * 96 / 100, Color.blue(base) * 94 / 100))
+                    setStroke(dp(if (i in highlighted || i == active) 3 else 1), when {
+                        i in highlighted -> Color.rgb(193,72,48)
+                        i == active -> navy
+                        sameLine -> Color.rgb(108,158,138)
+                        fixed -> green
+                        else -> Color.rgb(221,229,219)
+                    })
+                }
                 isEnabled=!fixed && !g.won && !loading && (!pencilMode || value == -1)
                 setOnClickListener {
                     if (pencilMode) {
                         editNotes(g, i)
                     } else if (g.cycle(i)) {
                         highlighted = emptySet()
-                        if (!winIfComplete()) { save(); render() }
+                        if (!winIfComplete()) {
+                            save()
+                            val conflict = BinaryRules.conflictAt(g.cells, g.puzzle.size, i)
+                            if (conflict == null) render() else showConflict(conflict)
+                        }
                     }
                 }
                 setOnLongClickListener {
@@ -373,7 +406,8 @@ class MainActivity : Activity() {
     private fun more() {
         AlertDialog.Builder(this).setTitle(R.string.more).setItems(arrayOf(getString(R.string.statistics),getString(R.string.ad_privacy_title),getString(R.string.ad_policy),getString(R.string.support),getString(R.string.tutorial_title))) {dialog,index ->
             afterMenu(dialog) {
-                when(index){0->AlertDialog.Builder(this).setTitle(R.string.statistics).setMessage(getString(R.string.statistics_text,prefs.getInt("solved",0),prefs.getInt("unassisted",0))).setPositiveButton(android.R.string.ok,null).show()
+                when(index){0->AlertDialog.Builder(this).setTitle(R.string.statistics).setMessage(getString(R.string.statistics_text,prefs.getInt("solved",0),prefs.getInt("unassisted",0)) +
+                        "\n" + getString(R.string.small_tally, prefs.getInt("small_done", 0), prefs.getInt("small_started", 0))).setPositiveButton(android.R.string.ok,null).show()
                     1->ad.showPrivacyChoice();2->open(Intent(Intent.ACTION_VIEW,Uri.parse(BuildConfig.PRIVACY_POLICY_URL)))
                     3->open(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:jonkryl@gmail.com")).putExtra(Intent.EXTRA_SUBJECT,"Binary Garden ${BuildConfig.VERSION_NAME}"))
                     4->showTutorial()}

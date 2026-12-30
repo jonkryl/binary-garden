@@ -14,8 +14,8 @@ android {
         applicationId = "com.jonkryl.binarygarden"
         minSdk = 24
         targetSdk = 36
-        versionCode = providers.gradleProperty("versionCode").orElse("5").get().toInt()
-        versionName = providers.gradleProperty("versionName").orElse("1.0.4").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("6").get().toInt()
+        versionName = providers.gradleProperty("versionName").orElse("1.0.5").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"https://jonkryl.github.io/binary-garden/privacy/\"")
     }
@@ -68,14 +68,14 @@ tasks.configureEach {
 }
 
 dependencies {
-    implementation("io.appmetrica.analytics:analytics:8.5.1")
-    implementation("com.yandex.android:mobileads:8.5.0")
+    implementation("io.appmetrica.analytics:analytics:8.6.0")
+    implementation("com.yandex.android:mobileads:8.8.1")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.test.espresso:espresso-intents:3.7.0")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
 }

@@ -71,6 +71,12 @@ object BinaryRules {
         }
     }
 
+    /** Only teach a conflict the last move can account for. Cycling past a zero needs no dialog. */
+    fun conflictAt(board: List<Int>, n: Int, index: Int): RuleViolation? {
+        if (index !in board.indices || board[index] !in 0..1) return null
+        return violations(board, n).filter { index in it.indices }.minByOrNull { it.kind.ordinal }
+    }
+
     private fun startsTriple(line: List<Int>, start: Int): Boolean =
         line[start] >= 0 && line[start] == line[start + 1] && line[start] == line[start + 2]
 }

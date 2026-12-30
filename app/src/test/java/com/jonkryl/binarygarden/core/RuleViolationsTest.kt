@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RuleViolationsTest {
+    @Test fun liveCheckPrefersTheLocalTripleAndIgnoresUnrelatedRows() {
+        val board = MutableList(36) { -1 }
+        for (i in listOf(0, 1, 2, 12, 13, 14, 17)) board[i] = 0
+        assertEquals(setOf(12, 13, 14), BinaryRules.conflictAt(board, 6, 14)?.indices)
+        assertEquals(ViolationKind.BALANCE, BinaryRules.conflictAt(board, 6, 17)?.kind)
+        board[14] = 1
+        assertNull(BinaryRules.conflictAt(board, 6, 14))
+        assertNull(BinaryRules.conflictAt(board, 6, -1))
+        assertNull(BinaryRules.conflictAt(board, 6, 35))
+    }
+
     @Test
     fun tripleHighlightsExactlyThreeAssignedCellsAndWorksInColumns() {
         val board = MutableList(36) { -1 }
